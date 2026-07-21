@@ -1,0 +1,25 @@
+services:
+  nginx:
+    image: nginx:alpine
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+    networks: [nyamilu-net]
+
+  api:
+    restart: unless-stopped
+    environment:
+      ENV: production
+
+  worker:
+    restart: unless-stopped
+    environment:
+      ENV: production
+
+  beat:
+    restart: unless-stopped
+    environment:
+      ENV: production

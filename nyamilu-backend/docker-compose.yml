@@ -1,0 +1,55 @@
+
+services:
+  api:
+    build:
+      context: .
+      target: api
+    env_file: .env
+    depends_on:
+      - db
+      - redis
+    ports:
+      - "8000:8000"
+    networks: [nyamilu-net]
+
+  worker:
+    build:
+      context: .
+      target: worker
+    env_file: .env
+    depends_on:
+      - db
+      - redis
+    networks: [nyamilu-net]
+
+  beat:
+    build:
+      context: .
+      target: beat
+    env_file: .env
+    depends_on:
+      - db
+      - redis
+    networks: [nyamilu-net]
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks: [nyamilu-net]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks: [nyamilu-net]
+
+volumes:
+  db-data:
+
+networks:
+  nyamilu-net:

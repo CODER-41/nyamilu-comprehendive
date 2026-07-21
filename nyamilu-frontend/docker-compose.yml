@@ -1,0 +1,17 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: nyamilu-sms:latest
+    container_name: nyamilu-sms
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      # Turn off the dev role switcher once a real backend is wired up.
+      VITE_MOCK_AUTH: "true"
+      # VITE_API_BASE_URL: "https://api.your-backend.example"
+    restart: unless-stopped

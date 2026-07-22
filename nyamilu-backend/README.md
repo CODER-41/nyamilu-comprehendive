@@ -39,3 +39,4 @@ docker compose exec api pytest
 Build order suggestion: follow PRD.md's milestones. `learners` + `classes`
 next (student/class foundation), since almost everything else depends on
 learners existing.
+# nyamilu-comprehendive

@@ -34,6 +34,41 @@ def require_role(*allowed_roles: UserRole):
     return checker
 
 
+def require_class_access(
+    class_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> User:
+    """
+    Gate for actions scoped to a whole class rather than a single learner —
+    e.g. marking attendance for a class (rules.md R-17: only the class's
+    assigned teacher(s) or Admin may mark attendance for that class).
+    Returns the user (not the class) since callers already have class_id
+    from the path and just need to know they're allowed to act on it.
+    """
+    if user.role == UserRole.admin:
+        return user
+
+    if user.role == UserRole.teacher:
+        owns_class = (
+            db.query(TeacherClass)
+            .filter_by(teacher_id=user.id, class_id=class_id)
+            .first()
+        )
+        if owns_class:
+            return user
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={
+            "error": {
+                "code": "FORBIDDEN_RESOURCE",
+                "message": "You do not have access to this class.",
+            }
+        },
+    )
+
+
 def get_accessible_learner(
     learner_id: uuid.UUID,
     db: Session = Depends(get_db),

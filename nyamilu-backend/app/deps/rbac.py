@@ -69,6 +69,31 @@ def require_class_access(
     )
 
 
+def user_can_access_learner(db: Session, user: User, learner: Learner) -> bool:
+    """
+    Same ownership rule as get_accessible_learner (R-1, R-2, R-5), but as a
+    plain boolean check instead of a path-param dependency — for routes
+    where the learner_id comes from a request body rather than the URL
+    (e.g. submitting an assessment), so it can't be wired up as a FastAPI
+    path dependency the same way.
+    """
+    if user.role == UserRole.admin:
+        return True
+    if user.role == UserRole.teacher:
+        return bool(
+            db.query(TeacherClass)
+            .filter_by(teacher_id=user.id, class_id=learner.class_id)
+            .first()
+        )
+    if user.role == UserRole.parent:
+        return bool(
+            db.query(LearnerGuardian)
+            .filter_by(guardian_id=user.id, learner_id=learner.id)
+            .first()
+        )
+    return False
+
+
 def get_accessible_learner(
     learner_id: uuid.UUID,
     db: Session = Depends(get_db),

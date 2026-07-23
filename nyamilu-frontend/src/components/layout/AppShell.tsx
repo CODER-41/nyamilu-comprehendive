@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
   LayoutDashboard, Users, GraduationCap, ClipboardCheck, BookOpenCheck,
-  Wallet, MessageSquare, ShieldAlert, UserCog, CalendarDays, LogOut, Menu, School, Baby, Settings,
+  Wallet, MessageSquare, ShieldAlert, UserCog, CalendarDays, LogOut, Menu, School, Baby, Settings, BarChart3,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
@@ -21,6 +21,7 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
     { to: "/app/classes", label: "Classes", icon: GraduationCap },
     { to: "/app/attendance", label: "Attendance", icon: ClipboardCheck },
     { to: "/app/academics", label: "CBC Academics", icon: BookOpenCheck },
+    { to: "/app/analytics", label: "Exam Analytics", icon: BarChart3 },
     { to: "/app/fees", label: "Fees", icon: Wallet },
     { to: "/app/messages", label: "Communication", icon: MessageSquare },
     { to: "/app/discipline", label: "Discipline", icon: ShieldAlert },
@@ -32,6 +33,7 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
     { to: "/app/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { to: "/app/attendance", label: "Attendance", icon: ClipboardCheck },
     { to: "/app/academics", label: "Assessments", icon: BookOpenCheck },
+    { to: "/app/analytics", label: "Exam Analytics", icon: BarChart3 },
     { to: "/app/students", label: "My Learners", icon: Users },
     { to: "/app/discipline", label: "Discipline", icon: ShieldAlert },
     { to: "/app/messages", label: "Messages", icon: MessageSquare },

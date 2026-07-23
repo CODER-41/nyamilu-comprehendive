@@ -6,7 +6,7 @@ services:
     image: nyamilu-sms:latest
     container_name: nyamilu-sms
     ports:
-      - "3000:3000"
+      - "3005:3000"
     environment:
       NODE_ENV: production
       PORT: "3000"

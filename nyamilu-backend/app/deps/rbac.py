@@ -94,6 +94,56 @@ def user_can_access_learner(db: Session, user: User, learner: Learner) -> bool:
     return False
 
 
+def require_fees_access_to_learner(
+    learner_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> Learner:
+    """
+    Fees-specific ownership check — deliberately different from
+    get_accessible_learner. Bursar needs access to EVERY learner's fee data
+    (rules.md R-3: bursar reads bio data school-wide, and fees are the
+    bursar's whole job), not just learners tied to a class they teach.
+    Teacher gets NO access here regardless of class assignment (rules.md
+    R-4: teacher must never read fee_structures or payments).
+    """
+    learner = db.get(Learner, learner_id)
+
+    if user.role in (UserRole.admin, UserRole.bursar):
+        if not learner:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"error": {"code": "NOT_FOUND", "message": "Learner not found."}},
+            )
+        return learner
+
+    forbidden = HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={
+            "error": {
+                "code": "FORBIDDEN_RESOURCE",
+                "message": "You do not have access to this learner's fee records.",
+            }
+        },
+    )
+
+    if not learner:
+        raise forbidden
+
+    if user.role == UserRole.parent:
+        is_guardian = (
+            db.query(LearnerGuardian)
+            .filter_by(guardian_id=user.id, learner_id=learner.id)
+            .first()
+        )
+        if is_guardian:
+            return learner
+        raise forbidden
+
+    # Teacher (and anyone else): never, regardless of class ownership (R-4).
+    raise forbidden
+
+
 def get_accessible_learner(
     learner_id: uuid.UUID,
     db: Session = Depends(get_db),

@@ -3,6 +3,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VITE_MOCK_AUTH: "false"
+        VITE_API_BASE_URL: "http://localhost:8000"
     image: nyamilu-sms:latest
     container_name: nyamilu-sms
     ports:
@@ -11,7 +14,4 @@ services:
       NODE_ENV: production
       PORT: "3000"
       HOST: "0.0.0.0"
-      # Turn off the dev role switcher once a real backend is wired up.
-      VITE_MOCK_AUTH: "true"
-      # VITE_API_BASE_URL: "https://api.your-backend.example"
     restart: unless-stopped

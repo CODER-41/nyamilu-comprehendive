@@ -1,22 +1,39 @@
 """
-users module router. See design.md section 4 for this module's design,
-rules.md for the access rules this router must enforce, and schema.md for
-the underlying tables.
-
-TODO: implement endpoints per PRD.md functional requirements for this module.
-Pattern to follow (see app/routers/auth.py + app/services/auth_service.py):
-  router function -> Pydantic request/response schemas -> service function
-  -> SQLAlchemy session. Keep business logic in app/services/users_service.py,
-  not in this file.
+Users module router. See PRD.md FR-3 (Admin creates Teacher/Bursar/Parent
+accounts), design.md section 4.1.
 """
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
 
+from app.core.database import get_db
 from app.deps.rbac import require_role
 from app.models.user import UserRole
+from app.schemas.user import UserCreate, UserOut
+from app.services import users_service
+from app.services.users_service import DuplicateUserError
 
 router = APIRouter(prefix="/api/v1/users", tags=["users"])
 
-# Example of the RBAC pattern to use once real endpoints are added:
-# @router.get("/", dependencies=[Depends(require_role(UserRole.admin))])
-# def list_users():
-#     ...
+
+@router.post(
+    "/",
+    response_model=UserOut,
+    dependencies=[Depends(require_role(UserRole.admin))],
+)
+def create_user(payload: UserCreate, db: Session = Depends(get_db)):
+    try:
+        return users_service.create_user(db, payload)
+    except DuplicateUserError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"error": {"code": "DUPLICATE_USER", "message": str(e)}},
+        )
+
+
+@router.get(
+    "/",
+    response_model=list[UserOut],
+    dependencies=[Depends(require_role(UserRole.admin))],
+)
+def list_users(role: UserRole | None = Query(None), db: Session = Depends(get_db)):
+    return users_service.list_users(db, role)

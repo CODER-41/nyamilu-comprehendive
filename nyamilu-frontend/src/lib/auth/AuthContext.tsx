@@ -1,13 +1,19 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AuthSession, Role } from "./types";
-import { signIn as mockSignIn, signInAsRole as mockSignInAsRole, signOut as mockSignOut } from "./mockAuth";
+import {
+  signIn as doSignIn,
+  signInAsRole as doSignInAsRole,
+  signOut as doSignOut,
+  restoreToken,
+} from "./authService";
+import { registerSessionExpiredHandler } from "@/lib/api/client";
 
 const STORAGE_KEY = "njs.session.v1";
 
 interface AuthContextValue {
   session: AuthSession | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (identifier: string, password: string) => Promise<void>;
   signInAsRole: (role: Role) => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -18,17 +24,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) setSession(JSON.parse(raw) as AuthSession);
-    } catch {
-      /* ignore */
-    }
-    setLoading(false);
-  }, []);
-
   const persist = useCallback((s: AuthSession | null) => {
     setSession(s);
     if (typeof window !== "undefined") {
@@ -37,20 +32,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  useEffect(() => {
+    registerSessionExpiredHandler(() => {
+      persist(null);
+    });
+  }, [persist]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as AuthSession;
+        setSession(parsed);
+        restoreToken(parsed);
+      }
+    } catch {
+      /* ignore */
+    }
+    setLoading(false);
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
       loading,
-      signIn: async (email, password) => {
-        const s = await mockSignIn(email, password);
+      signIn: async (identifier, password) => {
+        const s = await doSignIn(identifier, password);
         persist(s);
       },
       signInAsRole: async (role) => {
-        const s = await mockSignInAsRole(role);
+        const s = await doSignInAsRole(role);
         persist(s);
       },
       signOut: async () => {
-        await mockSignOut();
+        await doSignOut();
         persist(null);
       },
     }),

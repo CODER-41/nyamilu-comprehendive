@@ -6,6 +6,13 @@ from celery import Celery
 
 from app.core.config import settings
 
+# Import every model explicitly before anything touches the database in
+# this process — see app/models/__init__.py for why this matters. Without
+# this, tasks that only import a subset of models can hit
+# NoReferencedTableError on foreign keys to a table whose model was never
+# imported in THIS process (a real bug this fixed — see send_broadcast).
+import app.models  # noqa: F401
+
 celery_app = Celery(
     "nyamilu",
     broker=settings.celery_broker_url,

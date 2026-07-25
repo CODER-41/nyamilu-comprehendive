@@ -5,9 +5,6 @@ export interface AuthUser {
   name: string;
   email: string;
   role: Role;
-  // Role-specific hints
-  teacherClassId?: string; // class teacher assignment
-  parentChildIds?: string[]; // learners this parent guards
   phone?: string;
   avatarUrl?: string;
 }
@@ -15,5 +12,6 @@ export interface AuthUser {
 export interface AuthSession {
   user: AuthUser;
   token: string;
+  refreshToken: string;
   issuedAt: number;
 }

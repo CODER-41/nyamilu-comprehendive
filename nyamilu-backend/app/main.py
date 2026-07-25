@@ -9,6 +9,13 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
+
+# See app/models/__init__.py — guarantees every model is registered with
+# Base.metadata in this process, same reasoning as app/worker.py. The API
+# process happened to get this for free via transitive router imports, but
+# making it explicit here means that's no longer an accident.
+import app.models  # noqa: F401
+
 from app.routers import (
     auth,
     users,

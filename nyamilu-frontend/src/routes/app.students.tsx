@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { PageBody, PageHeader } from "@/components/layout/AppShell";
-import { LEARNERS, CLASSES, classNameById, balanceForLearner, formatKes } from "@/lib/data/seed";
+import { fetchLearners } from "@/lib/api/learners";
+import { fetchClasses, classDisplayName, type ClassOut } from "@/lib/api/classes";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -15,37 +17,51 @@ export const Route = createFileRoute("/app/students")({
   component: StudentsPage,
 });
 
+function splitName(fullName: string) {
+  const parts = fullName.trim().split(/\s+/);
+  return { first: parts[0] ?? "", last: parts.slice(1).join(" ") };
+}
+
+function initials(fullName: string) {
+  const { first, last } = splitName(fullName);
+  return `${first[0] ?? ""}${last[0] ?? ""}`.toUpperCase();
+}
+
 function StudentsPage() {
   const { session } = useAuth();
   const [q, setQ] = useState("");
   const [classFilter, setClassFilter] = useState<string>("all");
 
+  const learnersQuery = useQuery({ queryKey: ["learners"], queryFn: fetchLearners });
+  const classesQuery = useQuery({ queryKey: ["classes"], queryFn: fetchClasses });
+
+  const classById = useMemo(() => {
+    const map = new Map<string, ClassOut>();
+    (classesQuery.data ?? []).forEach((c) => map.set(c.id, c));
+    return map;
+  }, [classesQuery.data]);
+
   const scoped = useMemo(() => {
-    let list = LEARNERS;
-    if (session?.user.role === "teacher" && session.user.teacherClassId) {
-      list = list.filter((l) => l.classId === session.user.teacherClassId);
-    }
-    if (session?.user.role === "parent") {
-      const ids = session.user.parentChildIds ?? [];
-      list = list.filter((l) => ids.includes(l.id));
-    }
-    if (classFilter !== "all") list = list.filter((l) => l.classId === classFilter);
+    // Role-based scoping already happens server-side in GET /api/v1/learners/ —
+    // this list is only client-side search/class filtering on top of that.
+    let list = learnersQuery.data ?? [];
+    if (classFilter !== "all") list = list.filter((l) => l.class_id === classFilter);
     if (q.trim()) {
       const s = q.toLowerCase();
-      list = list.filter((l) =>
-        `${l.firstName} ${l.lastName} ${l.admissionNo} ${l.guardianName}`.toLowerCase().includes(s),
-      );
+      list = list.filter((l) => `${l.full_name} ${l.admission_number}`.toLowerCase().includes(s));
     }
     return list;
-  }, [q, classFilter, session]);
+  }, [q, classFilter, learnersQuery.data]);
 
   const canEdit = session?.user.role === "admin";
+  const isLoading = learnersQuery.isLoading || classesQuery.isLoading;
+  const isError = learnersQuery.isError || classesQuery.isError;
 
   return (
     <>
       <PageHeader
         title="Learners"
-        description={`${scoped.length} learner${scoped.length === 1 ? "" : "s"}`}
+        description={isLoading ? "Loading…" : `${scoped.length} learner${scoped.length === 1 ? "" : "s"}`}
         actions={
           <>
             <Button variant="outline" size="sm"><Download className="mr-2 h-4 w-4" />Export</Button>
@@ -58,13 +74,15 @@ function StudentsPage() {
           <CardContent className="p-4 flex flex-col md:flex-row gap-3">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input placeholder="Search by name, admission or guardian…" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" />
+              <Input placeholder="Search by name or admission no…" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" />
             </div>
             <Select value={classFilter} onValueChange={setClassFilter}>
               <SelectTrigger className="w-full md:w-56"><SelectValue placeholder="Class" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All classes</SelectItem>
-                {CLASSES.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                {(classesQuery.data ?? []).map((c) => (
+                  <SelectItem key={c.id} value={c.id}>{classDisplayName(c)}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </CardContent>
@@ -72,56 +90,49 @@ function StudentsPage() {
 
         <Card>
           <CardContent className="p-0 overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Learner</TableHead>
-                  <TableHead>Adm No.</TableHead>
-                  <TableHead>Class</TableHead>
-                  <TableHead>Guardian</TableHead>
-                  <TableHead className="hidden md:table-cell">Contact</TableHead>
-                  {session?.user.role !== "teacher" ? <TableHead className="text-right">Fees</TableHead> : null}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {scoped.map((l) => {
-                  const bal = balanceForLearner(l.id);
-                  return (
-                    <TableRow key={l.id} className="hover:bg-muted/40">
-                      <TableCell>
-                        <Link to="/app/students/$id" params={{ id: l.id }} className="flex items-center gap-3 hover:text-primary">
-                          <div className="h-8 w-8 rounded-full bg-primary/15 text-primary flex items-center justify-center text-xs font-semibold">
-                            {l.firstName[0]}{l.lastName[0]}
-                          </div>
-                          <div>
-                            <p className="font-medium">{l.firstName} {l.lastName}</p>
-                            <p className="text-xs text-muted-foreground">{l.gender === "F" ? "Female" : "Male"}</p>
-                          </div>
-                        </Link>
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{l.admissionNo}</TableCell>
-                      <TableCell><Badge variant="secondary">{classNameById(l.classId)}</Badge></TableCell>
-                      <TableCell className="text-sm">{l.guardianName}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground hidden md:table-cell">{l.guardianPhone}</TableCell>
-                      {session?.user.role !== "teacher" ? (
-                        <TableCell className="text-right">
-                          {bal > 0 ? (
-                            <span className="text-destructive font-medium">{formatKes(bal)}</span>
-                          ) : (
-                            <span className="text-success font-medium">Cleared</span>
-                          )}
-                        </TableCell>
-                      ) : null}
-                    </TableRow>
-                  );
-                })}
-                {scoped.length === 0 && (
+            {isError ? (
+              <p className="p-6 text-sm text-destructive">Couldn't load learners. Check your connection and try again.</p>
+            ) : (
+              <Table>
+                <TableHeader>
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center text-muted-foreground py-10">No learners match your filters.</TableCell>
+                    <TableHead>Learner</TableHead>
+                    <TableHead>Adm No.</TableHead>
+                    <TableHead>Class</TableHead>
+                    <TableHead>Status</TableHead>
                   </TableRow>
-                )}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {scoped.map((l) => {
+                    const { first, last } = splitName(l.full_name);
+                    return (
+                      <TableRow key={l.id} className="hover:bg-muted/40">
+                        <TableCell>
+                          <Link to="/app/students/$id" params={{ id: l.id }} className="flex items-center gap-3 hover:text-primary">
+                            <div className="h-8 w-8 rounded-full bg-primary/15 text-primary flex items-center justify-center text-xs font-semibold">
+                              {initials(l.full_name)}
+                            </div>
+                            <div>
+                              <p className="font-medium">{first} {last}</p>
+                            </div>
+                          </Link>
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">{l.admission_number}</TableCell>
+                        <TableCell><Badge variant="secondary">{classDisplayName(classById.get(l.class_id))}</Badge></TableCell>
+                        <TableCell>
+                          <Badge variant={l.status === "active" ? "secondary" : "outline"} className="capitalize">{l.status}</Badge>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                  {!isLoading && scoped.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={4} className="text-center text-muted-foreground py-10">No learners match your filters.</TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            )}
           </CardContent>
         </Card>
       </PageBody>

@@ -33,7 +33,7 @@ def issue_tokens(db: Session, user: User) -> tuple[str, str]:
         id=uuid.uuid4(),
         user_id=user.id,
         token_hash=token_hash,
-        expires_at=datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_expire_days),
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=settings.refresh_token_expire_minutes),
         created_at=datetime.now(timezone.utc),
     )
     db.add(db_token)

@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     env: str = "development"
     secret_key: str
     access_token_expire_minutes: int = 15
-    refresh_token_expire_days: int = 30
+    refresh_token_expire_minutes: int = 15
 
     db_user: str
     db_password: str

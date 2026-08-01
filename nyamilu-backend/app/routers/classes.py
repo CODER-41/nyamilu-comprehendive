@@ -2,7 +2,7 @@
 Classes module router. See PRD.md FR-6, design.md section 4.2 (grouped with
 learners), schema.md 2.3/2.4.
 """
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -11,6 +11,7 @@ from app.deps.rbac import require_role
 from app.models.user import User, UserRole
 from app.schemas.class_ import ClassCreate, ClassOut, TeacherClassAssign
 from app.services import classes_service
+from app.services.classes_service import DuplicateTeacherAssignmentError
 
 router = APIRouter(prefix="/api/v1/classes", tags=["classes"])
 
@@ -26,9 +27,6 @@ def create_class(payload: ClassCreate, db: Session = Depends(get_db)):
 
 @router.get("/", response_model=list[ClassOut])
 def list_classes(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    # Any authenticated role may list active classes (teachers/parents need
-    # this for context — e.g. picking a class when creating a learner) —
-    # `user` is required (must be logged in) but not role-restricted further.
     return classes_service.list_classes(db)
 
 
@@ -37,5 +35,11 @@ def list_classes(db: Session = Depends(get_db), user: User = Depends(get_current
     dependencies=[Depends(require_role(UserRole.admin))],
 )
 def assign_teacher(payload: TeacherClassAssign, db: Session = Depends(get_db)):
-    classes_service.assign_teacher(db, payload)
+    try:
+        classes_service.assign_teacher(db, payload)
+    except DuplicateTeacherAssignmentError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"error": {"code": "DUPLICATE_TEACHER_ASSIGNMENT", "message": str(e)}},
+        )
     return {"status": "assigned"}

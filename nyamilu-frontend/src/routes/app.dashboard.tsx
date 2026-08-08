@@ -1,21 +1,30 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { PageBody, PageHeader } from "@/components/layout/AppShell";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { fetchLearners } from "@/lib/api/learners";
+import { fetchClasses, classDisplayName } from "@/lib/api/classes";
+import { fetchInbox } from "@/lib/api/communication";
+import { fetchFeesSummary, fetchAttendanceSummary, formatKes } from "@/lib/api/dashboard";
+import { fetchLearnerAttendance } from "@/lib/api/attendance";
+import { fetchLearnerBalance } from "@/lib/api/fees";
+import { fetchReportCard, scoreToLevel, CBC_LEVEL_META } from "@/lib/api/academics";
 import { Badge } from "@/components/ui/badge";
-import {
-  LEARNERS, CLASSES, PAYMENTS, ATTENDANCE, ASSESSMENTS, MESSAGES, DISCIPLINE,
-  balanceForLearner, formatKes, classNameById, learnerById, CBC_LEVEL_META,
-} from "@/lib/data/seed";
 import {
   Users, GraduationCap, Wallet, ClipboardCheck, AlertTriangle, MessageSquare,
   TrendingUp, ArrowUpRight,
 } from "lucide-react";
-import { Link } from "@tanstack/react-router";
+
+const CURRENT_TERM = "Term 2";
 
 export const Route = createFileRoute("/app/dashboard")({
   component: Dashboard,
 });
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
 
 function Dashboard() {
   const { session } = useAuth();
@@ -28,7 +37,11 @@ function Dashboard() {
   }
 }
 
-function Stat({ label, value, hint, icon: Icon, tone = "primary" }: { label: string; value: string; hint?: string; icon: React.ComponentType<{ className?: string }>; tone?: "primary" | "success" | "warning" | "info" }) {
+function Stat({ label, value, hint, icon: Icon, tone = "primary" }: {
+  label: string; value: string; hint?: string;
+  icon: React.ComponentType<{ className?: string }>;
+  tone?: "primary" | "success" | "warning" | "info";
+}) {
   const toneMap: Record<string, string> = {
     primary: "bg-primary/10 text-primary",
     success: "bg-success/15 text-success",
@@ -55,11 +68,18 @@ function Stat({ label, value, hint, icon: Icon, tone = "primary" }: { label: str
 
 // ---------- ADMIN ----------
 function AdminDashboard() {
-  const totalLearners = LEARNERS.length;
-  const totalStaff = 13;
-  const feesCollected = PAYMENTS.reduce((s, p) => s + p.amount, 0);
-  const outstanding = LEARNERS.reduce((s, l) => s + Math.max(0, balanceForLearner(l.id)), 0);
-  const absencesToday = ATTENDANCE.filter((a) => a.status === "absent" && a.date === new Date().toISOString().slice(0, 10)).length;
+  const learnersQuery = useQuery({ queryKey: ["learners"], queryFn: fetchLearners });
+  const classesQuery = useQuery({ queryKey: ["classes"], queryFn: fetchClasses });
+  const feesQuery = useQuery({ queryKey: ["fees-summary", CURRENT_TERM], queryFn: () => fetchFeesSummary(CURRENT_TERM) });
+  const attendanceQuery = useQuery({ queryKey: ["attendance-summary", todayIso()], queryFn: () => fetchAttendanceSummary(todayIso()) });
+  const inboxQuery = useQuery({ queryKey: ["inbox"], queryFn: fetchInbox });
+
+  const recentBroadcasts = [...(inboxQuery.data ?? [])]
+    .filter((m) => m.type === "broadcast")
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .slice(0, 4);
+
+  const isLoading = learnersQuery.isLoading || classesQuery.isLoading;
 
   return (
     <>
@@ -69,28 +89,44 @@ function AdminDashboard() {
       />
       <PageBody>
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <Stat label="Learners" value={String(totalLearners)} hint="PP1 – Grade 9" icon={Users} />
-          <Stat label="Fees collected · Term 2" value={formatKes(feesCollected)} hint="Across all methods" icon={Wallet} tone="success" />
-          <Stat label="Outstanding balance" value={formatKes(outstanding)} hint="Follow-up needed" icon={TrendingUp} tone="warning" />
-          <Stat label="Absent today" value={String(absencesToday)} hint="Parents auto-notified" icon={ClipboardCheck} tone="info" />
+          <Stat label="Learners" value={isLoading ? "…" : String(learnersQuery.data?.length ?? 0)} hint="PP1 – Grade 9" icon={Users} />
+          <Stat
+            label={`Fees collected · ${CURRENT_TERM}`}
+            value={feesQuery.isLoading ? "…" : formatKes(feesQuery.data?.total_collected ?? 0)}
+            hint="Across all methods" icon={Wallet} tone="success"
+          />
+          <Stat
+            label="Outstanding balance"
+            value={feesQuery.isLoading ? "…" : formatKes(feesQuery.data?.total_outstanding ?? 0)}
+            hint={feesQuery.data ? `${feesQuery.data.learners_with_balance} learners` : undefined}
+            icon={TrendingUp} tone="warning"
+          />
+          <Stat
+            label="Absent today"
+            value={attendanceQuery.isLoading ? "…" : String(attendanceQuery.data?.absent ?? 0)}
+            hint={attendanceQuery.data ? `${attendanceQuery.data.total} marked so far` : "No attendance marked yet"}
+            icon={ClipboardCheck} tone="info"
+          />
         </div>
 
         <div className="grid gap-4 lg:grid-cols-3">
           <Card className="lg:col-span-2">
             <CardHeader>
-              <CardTitle>Classes at a glance</CardTitle>
-              <CardDescription>Enrollment per class · CBC ladder</CardDescription>
+              <CardTitle>Classes</CardTitle>
+              <CardDescription>{classesQuery.data?.length ?? 0} classes set up</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3">
-              {CLASSES.map((c) => (
-                <div key={c.id} className="flex items-center gap-4">
-                  <div className="w-20 text-sm font-medium">{c.name}</div>
-                  <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
-                    <div className="h-full bg-primary rounded-full" style={{ width: `${Math.min(100, (c.enrollment / 35) * 100)}%` }} />
-                  </div>
-                  <div className="w-16 text-right text-sm text-muted-foreground">{c.enrollment}</div>
+            <CardContent className="space-y-2">
+              {(classesQuery.data ?? []).map((c) => (
+                <div key={c.id} className="flex items-center justify-between rounded-md border p-3">
+                  <span className="text-sm font-medium">{classDisplayName(c)}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {c.class_teacher?.full_name ?? "No teacher assigned"}
+                  </span>
                 </div>
               ))}
+              {!classesQuery.isLoading && (classesQuery.data ?? []).length === 0 && (
+                <p className="text-sm text-muted-foreground py-4 text-center">No classes yet.</p>
+              )}
             </CardContent>
           </Card>
 
@@ -100,62 +136,18 @@ function AdminDashboard() {
               <CardDescription><Link to="/app/messages" className="text-primary hover:underline">View all</Link></CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              {MESSAGES.slice(0, 4).map((m) => (
-                <div key={m.id} className="rounded-lg border p-3">
+              {recentBroadcasts.map((m) => (
+                <div key={m.message_id} className="rounded-lg border p-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-medium truncate">{m.subject}</p>
-                    <Badge variant={m.kind === "broadcast" ? "default" : "secondary"} className="capitalize text-[10px]">{m.kind}</Badge>
+                    <Badge className="capitalize text-[10px]">{m.type}</Badge>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground line-clamp-2">{m.body}</p>
                 </div>
               ))}
-            </CardContent>
-          </Card>
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle>Recent payments</CardTitle>
-              <CardDescription>Last five transactions</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {PAYMENTS.slice(0, 5).map((p) => {
-                const l = learnerById(p.learnerId);
-                return (
-                  <div key={p.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium truncate">{l?.firstName} {l?.lastName}</p>
-                      <p className="text-xs text-muted-foreground truncate">{p.method} · {p.reference}</p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-sm font-semibold text-success">{formatKes(p.amount)}</p>
-                      <p className="text-xs text-muted-foreground">{p.paidOn}</p>
-                    </div>
-                  </div>
-                );
-              })}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Discipline log</CardTitle>
-              <CardDescription>Latest incidents</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {DISCIPLINE.map((d) => {
-                const l = learnerById(d.learnerId);
-                return (
-                  <div key={d.id} className="rounded-md border p-3">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-medium">{l?.firstName} {l?.lastName} <span className="text-xs text-muted-foreground">· {classNameById(l?.classId ?? "")}</span></p>
-                      <Badge variant={d.category === "Major" ? "destructive" : d.category === "Moderate" ? "default" : "secondary"}>{d.category}</Badge>
-                    </div>
-                    <p className="mt-1 text-xs text-muted-foreground">{d.description}</p>
-                  </div>
-                );
-              })}
+              {recentBroadcasts.length === 0 && (
+                <p className="text-sm text-muted-foreground py-4 text-center">No announcements yet.</p>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -167,70 +159,81 @@ function AdminDashboard() {
 // ---------- TEACHER ----------
 function TeacherDashboard() {
   const { session } = useAuth();
-  const classId = session?.user.teacherClassId ?? "cls_grade4";
-  const cls = CLASSES.find((c) => c.id === classId);
-  const myLearners = LEARNERS.filter((l) => l.classId === classId);
-  const today = new Date().toISOString().slice(0, 10);
-  const attendanceToday = ATTENDANCE.filter((a) => a.date === today && myLearners.some((l) => l.id === a.learnerId));
-  const present = attendanceToday.filter((a) => a.status === "present").length;
-  const absent = attendanceToday.filter((a) => a.status === "absent").length;
-  const late = attendanceToday.filter((a) => a.status === "late").length;
+  const classesQuery = useQuery({ queryKey: ["classes"], queryFn: fetchClasses });
+  const learnersQuery = useQuery({ queryKey: ["learners"], queryFn: fetchLearners });
+
+  const myClass = classesQuery.data?.find((c) => c.class_teacher?.id === session?.user.id);
+
+  const attendanceQuery = useQuery({
+    queryKey: ["attendance-summary", todayIso(), myClass?.id],
+    queryFn: () => fetchAttendanceSummary(todayIso(), myClass!.id),
+    enabled: !!myClass,
+  });
+
+  const myLearners = (learnersQuery.data ?? []).filter((l) => l.class_id === myClass?.id);
 
   return (
     <>
       <PageHeader
         title={`Karibu, ${session?.user.name.split(" ")[0]}`}
-        description={`Class teacher · ${cls?.name}`}
+        description={myClass ? `Class teacher · ${classDisplayName(myClass)}` : "No class assigned yet."}
       />
       <PageBody>
-        <div className="grid gap-4 md:grid-cols-4">
-          <Stat label="My learners" value={String(myLearners.length)} icon={Users} />
-          <Stat label="Present today" value={String(present)} icon={ClipboardCheck} tone="success" />
-          <Stat label="Absent today" value={String(absent)} icon={AlertTriangle} tone="warning" />
-          <Stat label="Late today" value={String(late)} icon={ArrowUpRight} tone="info" />
-        </div>
+        {!myClass && !classesQuery.isLoading ? (
+          <Card><CardContent className="p-6 text-center text-muted-foreground">
+            You haven't been assigned as a class teacher yet. Contact the Head of Institution.
+          </CardContent></Card>
+        ) : (
+          <>
+            <div className="grid gap-4 md:grid-cols-4">
+              <Stat label="My learners" value={String(myLearners.length)} icon={Users} />
+              <Stat label="Present today" value={attendanceQuery.isLoading ? "…" : String(attendanceQuery.data?.present ?? 0)} icon={ClipboardCheck} tone="success" />
+              <Stat label="Absent today" value={attendanceQuery.isLoading ? "…" : String(attendanceQuery.data?.absent ?? 0)} icon={AlertTriangle} tone="warning" />
+              <Stat label="Late today" value={attendanceQuery.isLoading ? "…" : String(attendanceQuery.data?.late ?? 0)} icon={ArrowUpRight} tone="info" />
+            </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Quick actions</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-3 md:grid-cols-3">
-            <Link to="/app/attendance" className="rounded-lg border p-4 hover:border-primary transition">
-              <ClipboardCheck className="h-5 w-5 text-primary" />
-              <p className="mt-2 font-medium">Mark attendance</p>
-              <p className="text-xs text-muted-foreground">Present · Absent · Late</p>
-            </Link>
-            <Link to="/app/academics" className="rounded-lg border p-4 hover:border-primary transition">
-              <GraduationCap className="h-5 w-5 text-primary" />
-              <p className="mt-2 font-medium">Enter assessments</p>
-              <p className="text-xs text-muted-foreground">Auto-maps to CBC level</p>
-            </Link>
-            <Link to="/app/messages" className="rounded-lg border p-4 hover:border-primary transition">
-              <MessageSquare className="h-5 w-5 text-primary" />
-              <p className="mt-2 font-medium">Message parents</p>
-              <p className="text-xs text-muted-foreground">Individual or class-wide</p>
-            </Link>
-          </CardContent>
-        </Card>
+            <Card>
+              <CardHeader><CardTitle>Quick actions</CardTitle></CardHeader>
+              <CardContent className="grid gap-3 md:grid-cols-3">
+                <Link to="/app/attendance" className="rounded-lg border p-4 hover:border-primary transition">
+                  <ClipboardCheck className="h-5 w-5 text-primary" />
+                  <p className="mt-2 font-medium">Mark attendance</p>
+                  <p className="text-xs text-muted-foreground">Present · Absent · Late</p>
+                </Link>
+                <Link to="/app/academics" className="rounded-lg border p-4 hover:border-primary transition">
+                  <GraduationCap className="h-5 w-5 text-primary" />
+                  <p className="mt-2 font-medium">Enter assessments</p>
+                  <p className="text-xs text-muted-foreground">Auto-maps to CBC level</p>
+                </Link>
+                <Link to="/app/messages" className="rounded-lg border p-4 hover:border-primary transition">
+                  <MessageSquare className="h-5 w-5 text-primary" />
+                  <p className="mt-2 font-medium">Message parents</p>
+                  <p className="text-xs text-muted-foreground">Individual or class-wide</p>
+                </Link>
+              </CardContent>
+            </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>My learners — {cls?.name}</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-2 md:grid-cols-2">
-            {myLearners.map((l) => (
-              <div key={l.id} className="flex items-center gap-3 rounded-md border p-3">
-                <div className="h-9 w-9 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold">
-                  {l.firstName[0]}{l.lastName[0]}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{l.firstName} {l.lastName}</p>
-                  <p className="text-xs text-muted-foreground truncate">{l.admissionNo}</p>
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+            <Card>
+              <CardHeader><CardTitle>My learners — {classDisplayName(myClass)}</CardTitle></CardHeader>
+              <CardContent className="grid gap-2 md:grid-cols-2">
+                {myLearners.map((l) => (
+                  <Link key={l.id} to="/app/students/$id" params={{ id: l.id }} className="flex items-center gap-3 rounded-md border p-3 hover:border-primary transition">
+                    <div className="h-9 w-9 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold">
+                      {l.full_name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium truncate">{l.full_name}</p>
+                      <p className="text-xs text-muted-foreground truncate">{l.admission_number}</p>
+                    </div>
+                  </Link>
+                ))}
+                {myLearners.length === 0 && (
+                  <p className="text-sm text-muted-foreground py-4 text-center col-span-2">No learners in this class yet.</p>
+                )}
+              </CardContent>
+            </Card>
+          </>
+        )}
       </PageBody>
     </>
   );
@@ -238,37 +241,45 @@ function TeacherDashboard() {
 
 // ---------- BURSAR ----------
 function BursarDashboard() {
-  const total = PAYMENTS.reduce((s, p) => s + p.amount, 0);
-  const byMpesa = PAYMENTS.filter((p) => p.method === "M-Pesa").reduce((s, p) => s + p.amount, 0);
-  const byCash = PAYMENTS.filter((p) => p.method === "Cash").reduce((s, p) => s + p.amount, 0);
-  const byBank = PAYMENTS.filter((p) => p.method === "Bank Deposit").reduce((s, p) => s + p.amount, 0);
-  const inArrears = LEARNERS.filter((l) => balanceForLearner(l.id) > 0);
+  const feesQuery = useQuery({ queryKey: ["fees-summary", CURRENT_TERM], queryFn: () => fetchFeesSummary(CURRENT_TERM) });
 
   return (
     <>
       <PageHeader title="Bursar's desk" description="Fees, receipts and reminders" />
       <PageBody>
-        <div className="grid gap-4 md:grid-cols-4">
-          <Stat label="Collected · Term 2" value={formatKes(total)} icon={Wallet} tone="success" />
-          <Stat label="M-Pesa" value={formatKes(byMpesa)} icon={Wallet} />
-          <Stat label="Cash" value={formatKes(byCash)} icon={Wallet} />
-          <Stat label="Bank Deposit" value={formatKes(byBank)} icon={Wallet} />
+        <div className="grid gap-4 md:grid-cols-3">
+          <Stat
+            label={`Collected · ${CURRENT_TERM}`}
+            value={feesQuery.isLoading ? "…" : formatKes(feesQuery.data?.total_collected ?? 0)}
+            icon={Wallet} tone="success"
+          />
+          <Stat
+            label="Outstanding"
+            value={feesQuery.isLoading ? "…" : formatKes(feesQuery.data?.total_outstanding ?? 0)}
+            icon={TrendingUp} tone="warning"
+          />
+          <Stat
+            label="Learners with balance"
+            value={feesQuery.isLoading ? "…" : String(feesQuery.data?.learners_with_balance ?? 0)}
+            icon={Users}
+          />
         </div>
+
         <Card>
           <CardHeader>
-            <CardTitle>Learners with outstanding balance</CardTitle>
-            <CardDescription>{inArrears.length} of {LEARNERS.length} learners</CardDescription>
+            <CardTitle>Quick actions</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2">
-            {inArrears.slice(0, 12).map((l) => (
-              <div key={l.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium truncate">{l.firstName} {l.lastName} · {classNameById(l.classId)}</p>
-                  <p className="text-xs text-muted-foreground truncate">Guardian: {l.guardianName} · {l.guardianPhone}</p>
-                </div>
-                <p className="text-sm font-semibold text-destructive">{formatKes(balanceForLearner(l.id))}</p>
-              </div>
-            ))}
+          <CardContent className="grid gap-3 md:grid-cols-2">
+            <Link to="/app/fees" className="rounded-lg border p-4 hover:border-primary transition">
+              <Wallet className="h-5 w-5 text-primary" />
+              <p className="mt-2 font-medium">Record a payment</p>
+              <p className="text-xs text-muted-foreground">Cash, M-Pesa or bank deposit</p>
+            </Link>
+            <Link to="/app/fees" className="rounded-lg border p-4 hover:border-primary transition">
+              <Users className="h-5 w-5 text-primary" />
+              <p className="mt-2 font-medium">Look up a learner</p>
+              <p className="text-xs text-muted-foreground">Balance and receipts</p>
+            </Link>
           </CardContent>
         </Card>
       </PageBody>
@@ -279,8 +290,13 @@ function BursarDashboard() {
 // ---------- PARENT ----------
 function ParentDashboard() {
   const { session } = useAuth();
-  const ids = session?.user.parentChildIds ?? [];
-  const children = LEARNERS.filter((l) => ids.includes(l.id));
+  const learnersQuery = useQuery({ queryKey: ["learners"], queryFn: fetchLearners });
+  const classesQuery = useQuery({ queryKey: ["classes"], queryFn: fetchClasses });
+  const inboxQuery = useQuery({ queryKey: ["inbox"], queryFn: fetchInbox });
+
+  const recent = [...(inboxQuery.data ?? [])]
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .slice(0, 5);
 
   return (
     <>
@@ -290,74 +306,98 @@ function ParentDashboard() {
       />
       <PageBody>
         <div className="grid gap-4 md:grid-cols-2">
-          {children.map((c) => {
-            const bal = balanceForLearner(c.id);
-            const attendance = ATTENDANCE.filter((a) => a.learnerId === c.id);
-            const present = attendance.filter((a) => a.status === "present").length;
-            const rate = attendance.length ? Math.round((present / attendance.length) * 100) : 0;
-            const grades = ASSESSMENTS.filter((a) => a.learnerId === c.id);
-            const avg = grades.length ? Math.round(grades.reduce((s, g) => s + g.score, 0) / grades.length) : 0;
-            const level = avg >= 80 ? "EE" : avg >= 50 ? "ME" : avg >= 30 ? "AE" : "BE";
-
-            return (
-              <Card key={c.id}>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="h-12 w-12 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold text-lg">
-                      {c.firstName[0]}{c.lastName[0]}
-                    </div>
-                    <div>
-                      <CardTitle>{c.firstName} {c.lastName}</CardTitle>
-                      <CardDescription>{classNameById(c.classId)} · Adm {c.admissionNo}</CardDescription>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-lg bg-muted p-3">
-                      <p className="text-xs text-muted-foreground">Attendance</p>
-                      <p className="mt-1 font-display text-lg font-bold">{rate}%</p>
-                    </div>
-                    <div className="rounded-lg bg-muted p-3">
-                      <p className="text-xs text-muted-foreground">Average</p>
-                      <p className="mt-1 font-display text-lg font-bold">{avg}%</p>
-                    </div>
-                    <div className="rounded-lg bg-muted p-3">
-                      <p className="text-xs text-muted-foreground">CBC</p>
-                      <p className={`mt-1 inline-block rounded px-2 py-0.5 font-display text-sm font-bold ${CBC_LEVEL_META[level as "EE"].tone}`}>{level}</p>
-                    </div>
-                  </div>
-                  <div className="rounded-lg border p-3 flex items-center justify-between">
-                    <div>
-                      <p className="text-xs text-muted-foreground">Fees balance · Term 2</p>
-                      <p className={`font-display text-lg font-bold ${bal > 0 ? "text-destructive" : "text-success"}`}>{formatKes(Math.max(0, bal))}</p>
-                    </div>
-                    <Link to="/app/fees" className="text-sm text-primary hover:underline">View →</Link>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
+          {(learnersQuery.data ?? []).map((c) => (
+            <ChildCard key={c.id} learnerId={c.id} name={c.full_name} admissionNo={c.admission_number} classId={c.class_id} classesData={classesQuery.data} />
+          ))}
+          {!learnersQuery.isLoading && (learnersQuery.data ?? []).length === 0 && (
+            <p className="text-sm text-muted-foreground py-6 text-center col-span-2">No children linked to this account yet.</p>
+          )}
         </div>
 
         <Card>
-          <CardHeader>
-            <CardTitle>School announcements</CardTitle>
-          </CardHeader>
+          <CardHeader><CardTitle>School announcements</CardTitle></CardHeader>
           <CardContent className="space-y-2">
-            {MESSAGES.filter((m) => m.kind === "broadcast" || ids.includes(m.audience)).slice(0, 5).map((m) => (
-              <div key={m.id} className="rounded-lg border p-3">
+            {recent.map((m) => (
+              <div key={m.message_id} className="rounded-lg border p-3">
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-medium">{m.subject}</p>
-                  <Badge variant="secondary" className="text-[10px] capitalize">{m.kind}</Badge>
+                  <Badge variant="secondary" className="text-[10px] capitalize">{m.type}</Badge>
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">{m.body}</p>
-                <p className="mt-1 text-[10px] text-muted-foreground">{m.sentBy} · {m.sentAt}</p>
               </div>
             ))}
+            {recent.length === 0 && (
+              <p className="text-sm text-muted-foreground py-4 text-center">No announcements yet.</p>
+            )}
           </CardContent>
         </Card>
       </PageBody>
     </>
+  );
+}
+
+function ChildCard({ learnerId, name, admissionNo, classId, classesData }: {
+  learnerId: string; name: string; admissionNo: string; classId: string;
+  classesData: Awaited<ReturnType<typeof fetchClasses>> | undefined;
+}) {
+  const attendanceQuery = useQuery({ queryKey: ["attendance", learnerId], queryFn: () => fetchLearnerAttendance(learnerId) });
+  const balanceQuery = useQuery({ queryKey: ["balance", learnerId, CURRENT_TERM], queryFn: () => fetchLearnerBalance(learnerId, CURRENT_TERM) });
+  const reportCardQuery = useQuery({ queryKey: ["report-card", learnerId, CURRENT_TERM], queryFn: () => fetchReportCard(learnerId, CURRENT_TERM) });
+
+  const cls = classesData?.find((c) => c.id === classId);
+  const attendance = attendanceQuery.data ?? [];
+  const present = attendance.filter((a) => a.status === "present").length;
+  const rate = attendance.length ? Math.round((present / attendance.length) * 100) : 0;
+
+  const entries = reportCardQuery.data?.entries ?? [];
+  const scored = entries.filter((e) => e.score !== null);
+  const avg = scored.length ? Math.round(scored.reduce((s, e) => s + (e.score ?? 0), 0) / scored.length) : 0;
+  const level = scored.length ? scoreToLevel(avg) : null;
+
+  const bal = balanceQuery.data?.balance ?? 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center gap-3">
+          <div className="h-12 w-12 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold text-lg">
+            {name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()}
+          </div>
+          <div>
+            <CardTitle>{name}</CardTitle>
+            <CardDescription>{classDisplayName(cls)} · Adm {admissionNo}</CardDescription>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-lg bg-muted p-3">
+            <p className="text-xs text-muted-foreground">Attendance</p>
+            <p className="mt-1 font-display text-lg font-bold">{attendanceQuery.isLoading ? "…" : `${rate}%`}</p>
+          </div>
+          <div className="rounded-lg bg-muted p-3">
+            <p className="text-xs text-muted-foreground">Average</p>
+            <p className="mt-1 font-display text-lg font-bold">{reportCardQuery.isLoading ? "…" : scored.length ? `${avg}%` : "—"}</p>
+          </div>
+          <div className="rounded-lg bg-muted p-3">
+            <p className="text-xs text-muted-foreground">CBC</p>
+            {level ? (
+              <p className={`mt-1 inline-block rounded px-2 py-0.5 font-display text-sm font-bold ${CBC_LEVEL_META[level].tone}`}>{level}</p>
+            ) : (
+              <p className="mt-1 text-sm text-muted-foreground">—</p>
+            )}
+          </div>
+        </div>
+        <div className="rounded-lg border p-3 flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground">Fees balance · {CURRENT_TERM}</p>
+            <p className={`font-display text-lg font-bold ${bal > 0 ? "text-destructive" : "text-success"}`}>
+              {balanceQuery.isLoading ? "…" : formatKes(Math.max(0, bal))}
+            </p>
+          </div>
+          <Link to="/app/fees" className="text-sm text-primary hover:underline">View →</Link>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

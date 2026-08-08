@@ -8,7 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.fees import FeeStructure, Payment, LearnerBalance, Receipt
-from app.models.learner import Learner
+from app.models.learner import Learner, LearnerStatus
 from app.schemas.fees import FeeStructureCreate, PaymentCreate
 
 
@@ -115,3 +115,31 @@ def list_receipts_for_learner(db: Session, learner_id: uuid.UUID) -> list[Receip
         .filter(Payment.learner_id == learner_id)
         .all()
     )
+
+
+def get_summary(db: Session, term: str) -> dict:
+    """
+    School-wide fees snapshot for a term — admin/bursar dashboard use
+    (see design.md dashboard section). Iterates active learners rather
+    than a single aggregate query since balance can fall back to a
+    computed value when no LearnerBalance row exists yet (see get_balance).
+    """
+    total_collected = (
+        db.query(func.coalesce(func.sum(Payment.amount), 0))
+        .filter_by(term=term)
+        .scalar()
+    )
+    learners = db.query(Learner).filter(Learner.status == LearnerStatus.active).all()
+    total_outstanding = 0.0
+    learners_with_balance = 0
+    for learner in learners:
+        balance = get_balance(db, learner, term)
+        if balance > 0:
+            total_outstanding += balance
+            learners_with_balance += 1
+    return {
+        "term": term,
+        "total_collected": float(total_collected),
+        "total_outstanding": total_outstanding,
+        "learners_with_balance": learners_with_balance,
+    }

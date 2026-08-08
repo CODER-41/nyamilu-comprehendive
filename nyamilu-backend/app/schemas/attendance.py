@@ -1,7 +1,6 @@
 import uuid
 from datetime import date
 from pydantic import BaseModel, ConfigDict
-
 from app.models.attendance import AttendanceStatus
 
 
@@ -27,3 +26,12 @@ class AttendanceOut(BaseModel):
     date: date
     status: AttendanceStatus
     recorded_by: uuid.UUID
+
+
+class AttendanceSummaryOut(BaseModel):
+    date: date
+    class_id: uuid.UUID | None
+    present: int
+    absent: int
+    late: int
+    total: int

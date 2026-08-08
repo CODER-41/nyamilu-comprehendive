@@ -19,6 +19,7 @@ from app.schemas.fees import (
     PaymentWithReceiptOut,
     BalanceOut,
     ReceiptOut,
+    FeesSummaryOut,
 )
 from app.services import fees_service
 from app.services.fees_service import DuplicateFeeStructureError, LearnerNotFoundError
@@ -56,6 +57,15 @@ def list_fee_structures(
     db: Session = Depends(get_db),
 ):
     return fees_service.list_fee_structures(db, class_id, term)
+
+
+@router.get(
+    "/summary",
+    response_model=FeesSummaryOut,
+    dependencies=[Depends(require_role(UserRole.admin, UserRole.bursar))],
+)
+def get_fees_summary(term: str = Query(...), db: Session = Depends(get_db)):
+    return fees_service.get_summary(db, term)
 
 
 @router.post(

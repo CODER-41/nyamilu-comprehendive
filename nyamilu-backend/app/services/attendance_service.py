@@ -71,3 +71,23 @@ def get_learner_attendance(db: Session, learner_id: uuid.UUID) -> list[Attendanc
         .order_by(Attendance.date.desc())
         .all()
     )
+
+
+def get_attendance_summary(db: Session, on_date: date, class_id: uuid.UUID | None) -> dict:
+    """
+    Present/absent/late counts for a single date — school-wide (class_id
+    None) or scoped to one class. Access-control for who may call this at
+    which scope is enforced in the router, not here.
+    """
+    query = db.query(Attendance).filter(Attendance.date == on_date)
+    if class_id:
+        query = query.filter(Attendance.class_id == class_id)
+    rows = query.all()
+    return {
+        "date": on_date,
+        "class_id": class_id,
+        "present": sum(1 for r in rows if r.status == AttendanceStatus.present),
+        "absent": sum(1 for r in rows if r.status == AttendanceStatus.absent),
+        "late": sum(1 for r in rows if r.status == AttendanceStatus.late),
+        "total": len(rows),
+    }

@@ -1,6 +1,5 @@
 import uuid
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-
 from app.models.fees import PaymentMethod
 
 
@@ -62,3 +61,10 @@ class BalanceOut(BaseModel):
     learner_id: uuid.UUID
     term: str
     balance: float
+
+
+class FeesSummaryOut(BaseModel):
+    term: str
+    total_collected: float
+    total_outstanding: float
+    learners_with_balance: int

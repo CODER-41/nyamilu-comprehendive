@@ -24,7 +24,7 @@ function LearnerDetail() {
   const classesQuery = useQuery({ queryKey: ["classes"], queryFn: fetchClasses });
   const attendanceQuery = useQuery({ queryKey: ["attendance", id], queryFn: () => fetchLearnerAttendance(id) });
   const reportCardQuery = useQuery({ queryKey: ["report-card", id], queryFn: () => fetchReportCard(id) });
-  const balanceQuery = useQuery({ queryKey: ["balance", id], queryFn: () => fetchLearnerBalance(id) });
+  const balanceQuery = useQuery({ queryKey: ["balance", id, CURRENT_TERM], queryFn: () => fetchLearnerBalance(id, CURRENT_TERM) });
   const receiptsQuery = useQuery({ queryKey: ["receipts", id], queryFn: () => fetchLearnerReceipts(id) });
 
   if (learnerQuery.isLoading) {

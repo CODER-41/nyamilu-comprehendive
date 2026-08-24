@@ -65,6 +65,7 @@ export async function signIn(email: string, password: string): Promise<AuthSessi
   return {
     user,
     token: `mock.${role}.${Date.now()}`,
+    refreshToken: `mock.refresh.${role}.${Date.now()}`,
     issuedAt: Date.now(),
   };
 }
@@ -72,7 +73,7 @@ export async function signIn(email: string, password: string): Promise<AuthSessi
 export async function signInAsRole(role: Role): Promise<AuthSession> {
   await new Promise((r) => setTimeout(r, 150));
   const user = MOCK_USERS[role];
-  return { user, token: `mock.${role}.${Date.now()}`, issuedAt: Date.now() };
+  return { user, token: `mock.${role}.${Date.now()}`, refreshToken: `mock.refresh.${role}.${Date.now()}`, issuedAt: Date.now() };
 }
 
 export async function signOut(): Promise<void> {

@@ -7,6 +7,8 @@ export interface AuthUser {
   role: Role;
   phone?: string;
   avatarUrl?: string;
+  teacherClassId?: string;
+  parentChildIds?: string[];
 }
 
 export interface AuthSession {

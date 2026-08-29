@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { PageBody, PageHeader } from "@/components/layout/AppShell";
 import { fetchLearner } from "@/lib/api/learners";
 import { fetchClasses, classDisplayName } from "@/lib/api/classes";
@@ -12,6 +13,14 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { fetchUsers } from "@/lib/api/users";
+import { linkGuardian } from "@/lib/api/learners";
+import { useAuth } from "@/lib/auth/AuthContext";
+import { toast } from "sonner";
 
 const CURRENT_TERM = "Term 2";
 
@@ -21,6 +30,7 @@ export const Route = createFileRoute("/app/students/$id")({
 
 function LearnerDetail() {
   const { id } = Route.useParams();
+  const { session } = useAuth();
 
   const learnerQuery = useQuery({ queryKey: ["learner", id], queryFn: () => fetchLearner(id) });
   const classesQuery = useQuery({ queryKey: ["classes"], queryFn: fetchClasses });
@@ -61,7 +71,7 @@ function LearnerDetail() {
       <PageHeader
         title={learner.full_name}
         description={`${classDisplayName(cls)} · Adm ${learner.admission_number}`}
-        actions={<Link to="/app/students"><Button variant="outline" size="sm"><ArrowLeft className="mr-2 h-4 w-4" />All learners</Button></Link>}
+        actions={<><Link to="/app/students"><Button variant="outline" size="sm"><ArrowLeft className="mr-2 h-4 w-4" />All learners</Button></Link>{session?.user.role === "admin" && <LinkGuardianDialog learnerId={learner.id} />}</>}
       />
       <PageBody>
         <div className="grid gap-4 md:grid-cols-3">
@@ -192,4 +202,26 @@ function StatusBadge({ status }: { status: AttendanceStatus }) {
     late: "bg-warning/25 text-warning-foreground",
   } as const;
   return <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium capitalize ${map[status]}`}>{status}</span>;
+}
+
+function LinkGuardianDialog({ learnerId }: { learnerId: string }) {
+  const [open, setOpen] = useState(false);
+  const [guardianId, setGuardianId] = useState("");
+  const [relationship, setRelationship] = useState("");
+  const parentsQuery = useQuery({ queryKey: ["users", "parents"], queryFn: fetchUsers });
+  const queryClient = useQueryClient();
+  const parents = (parentsQuery.data ?? []).filter((user) => user.role === "parent");
+  const mutation = useMutation({
+    mutationFn: () => linkGuardian(learnerId, { guardian_id: guardianId, relationship: relationship || undefined }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["learners"] });
+      toast.success("Parent linked to learner.");
+      setOpen(false);
+      setGuardianId("");
+      setRelationship("");
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not link parent."),
+  });
+
+  return <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button size="sm">Link parent</Button></DialogTrigger><DialogContent><DialogHeader><DialogTitle>Link parent account</DialogTitle></DialogHeader><div className="space-y-3"><div className="space-y-2"><Label>Parent</Label><Select value={guardianId} onValueChange={setGuardianId}><SelectTrigger><SelectValue placeholder="Choose a parent account" /></SelectTrigger><SelectContent>{parents.map((parent) => <SelectItem key={parent.id} value={parent.id}>{parent.full_name}{parent.email ? ` · ${parent.email}` : ""}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label>Relationship (optional)</Label><Input value={relationship} onChange={(event) => setRelationship(event.target.value)} placeholder="e.g. Mother, Father, Guardian" /></div></div><DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={!guardianId || mutation.isPending} onClick={() => mutation.mutate()}>{mutation.isPending ? "Linking…" : "Link parent"}</Button></DialogFooter></DialogContent></Dialog>;
 }

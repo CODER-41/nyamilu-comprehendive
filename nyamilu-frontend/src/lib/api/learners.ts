@@ -18,6 +18,11 @@ export interface LearnerCreate {
   class_id: string;
 }
 
+export interface GuardianLinkCreate {
+  guardian_id: string;
+  relationship?: string;
+}
+
 export function fetchLearners() {
   return api.get<LearnerOut[]>("/api/v1/learners/");
 }
@@ -28,4 +33,8 @@ export function fetchLearner(id: string) {
 
 export function createLearner(payload: LearnerCreate) {
   return api.post<LearnerOut>("/api/v1/learners/", payload);
+}
+
+export function linkGuardian(learnerId: string, payload: GuardianLinkCreate) {
+  return api.post<{ status: string }>(`/api/v1/learners/${learnerId}/guardians`, payload);
 }

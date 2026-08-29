@@ -1,70 +1,30 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+
 import { PageBody, PageHeader } from "@/components/layout/AppShell";
-import { useAuth } from "@/lib/auth/AuthContext";
-import { LEARNERS, ASSESSMENTS, ATTENDANCE, classNameById, balanceForLearner, formatKes, CBC_LEVEL_META, scoreToLevel } from "@/lib/data/seed";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { fetchClasses, classDisplayName } from "@/lib/api/classes";
+import { fetchLearners } from "@/lib/api/learners";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
-export const Route = createFileRoute("/app/my-children")({
-  component: MyChildrenPage,
-});
+export const Route = createFileRoute("/app/my-children")({ component: MyChildrenPage });
 
 function MyChildrenPage() {
-  const { session } = useAuth();
-  const ids = session?.user.parentChildIds ?? [];
-  const children = LEARNERS.filter((l) => ids.includes(l.id));
+  const learnersQuery = useQuery({ queryKey: ["learners"], queryFn: fetchLearners });
+  const classesQuery = useQuery({ queryKey: ["classes"], queryFn: fetchClasses });
+  const learners = learnersQuery.data ?? [];
+
   return (
     <>
-      <PageHeader title="My children" description="Detailed view for each of your children." />
+      <PageHeader title="My children" description="Learners linked to your parent account." />
       <PageBody>
+        {learnersQuery.isError && <p className="text-sm text-destructive">Couldn’t load linked learners.</p>}
+        {!learnersQuery.isLoading && !learnersQuery.isError && learners.length === 0 && <Card><CardContent className="p-10 text-center text-muted-foreground">No children are linked to this account yet. Ask the school administrator to link your account.</CardContent></Card>}
         <div className="grid gap-4 lg:grid-cols-2">
-          {children.map((c) => {
-            const attendance = ATTENDANCE.filter((a) => a.learnerId === c.id);
-            const present = attendance.filter((a) => a.status === "present").length;
-            const rate = attendance.length ? Math.round((present / attendance.length) * 100) : 0;
-            const grades = ASSESSMENTS.filter((a) => a.learnerId === c.id);
-            const avg = grades.length ? Math.round(grades.reduce((s, g) => s + g.score, 0) / grades.length) : 0;
-            const bal = balanceForLearner(c.id);
-            return (
-              <Card key={c.id}>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="h-12 w-12 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold">
-                      {c.firstName[0]}{c.lastName[0]}
-                    </div>
-                    <div>
-                      <CardTitle>{c.firstName} {c.lastName}</CardTitle>
-                      <CardDescription>{classNameById(c.classId)} · Adm {c.admissionNo}</CardDescription>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">Attendance</p><p className="font-display text-lg font-bold">{rate}%</p></div>
-                    <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">Average</p><p className="font-display text-lg font-bold">{avg}%</p></div>
-                    <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">Fees</p><p className={`font-display text-lg font-bold ${bal > 0 ? "text-destructive" : "text-success"}`}>{formatKes(Math.max(0, bal))}</p></div>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium text-muted-foreground mb-2">Subject performance</p>
-                    <div className="space-y-1">
-                      {grades.map((g) => (
-                        <div key={g.id} className="flex items-center justify-between text-sm border-b py-1">
-                          <span>{g.subject}</span>
-                          <div className="flex items-center gap-2">
-                            <span className="text-muted-foreground">{g.score}%</span>
-                            <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${CBC_LEVEL_META[scoreToLevel(g.score)].tone}`}>{g.level}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <Link to="/app/students/$id" params={{ id: c.id }} className="flex-1"><Button variant="outline" className="w-full">Full profile</Button></Link>
-                    <Link to="/app/fees" className="flex-1"><Button className="w-full">Fees</Button></Link>
-                  </div>
-                </CardContent>
-              </Card>
-            );
+          {learners.map((learner) => {
+            const initials = learner.full_name.split(" ").map((part) => part[0]).slice(0, 2).join("").toUpperCase();
+            const schoolClass = classesQuery.data?.find((item) => item.id === learner.class_id);
+            return <Card key={learner.id}><CardHeader><div className="flex items-center gap-3"><div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/15 font-semibold text-primary">{initials}</div><div><CardTitle>{learner.full_name}</CardTitle><p className="text-sm text-muted-foreground">{classDisplayName(schoolClass)} · Adm {learner.admission_number}</p></div></div></CardHeader><CardContent className="flex gap-2"><Link to="/app/students/$id" params={{ id: learner.id }} className="flex-1"><Button variant="outline" className="w-full">Full profile</Button></Link><Link to="/app/fees" className="flex-1"><Button className="w-full">Fees & receipts</Button></Link></CardContent></Card>;
           })}
         </div>
       </PageBody>

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.security import verify_password, create_access_token, create_refresh_token, decode_token
-from app.models.user import User
+from app.models.user import User, UserStatus
 from app.models.user import RefreshToken
 
 
@@ -20,7 +20,11 @@ def authenticate_user(db: Session, identifier: str, password: str) -> User | Non
     user = db.query(User).filter(
         or_(User.email == identifier, User.phone == identifier)
     ).first()
-    if not user or not verify_password(password, user.password_hash):
+    if (
+        not user
+        or user.status != UserStatus.active
+        or not verify_password(password, user.password_hash)
+    ):
         return None
     return user
 
@@ -77,8 +81,8 @@ def refresh_access_token(db: Session, refresh_token: str) -> tuple[str, str]:
         raise InvalidRefreshTokenError("Refresh token has expired.")
 
     user = db.get(User, uuid.UUID(user_id))
-    if not user:
-        raise InvalidRefreshTokenError("User no longer exists.")
+    if not user or user.status != UserStatus.active:
+        raise InvalidRefreshTokenError("User is no longer active.")
 
     db_token.revoked_at = datetime.now(timezone.utc)
     db.commit()

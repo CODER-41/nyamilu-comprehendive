@@ -1,22 +1,45 @@
-"""
-discipline module router. See design.md section 4 for this module's design,
-rules.md for the access rules this router must enforce, and schema.md for
-the underlying tables.
+"""Discipline records, scoped to the caller's permitted learners."""
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
 
-TODO: implement endpoints per PRD.md functional requirements for this module.
-Pattern to follow (see app/routers/auth.py + app/services/auth_service.py):
-  router function -> Pydantic request/response schemas -> service function
-  -> SQLAlchemy session. Keep business logic in app/services/discipline_service.py,
-  not in this file.
-"""
-from fastapi import APIRouter, Depends
-
-from app.deps.rbac import require_role
-from app.models.user import UserRole
+from app.core.database import get_db
+from app.deps.auth import get_current_user
+from app.deps.rbac import user_can_access_learner
+from app.models.learner import Learner
+from app.models.user import User, UserRole
+from app.schemas.discipline import DisciplineRecordCreate, DisciplineRecordOut
+from app.services import discipline_service
 
 router = APIRouter(prefix="/api/v1/discipline", tags=["discipline"])
 
-# Example of the RBAC pattern to use once real endpoints are added:
-# @router.get("/", dependencies=[Depends(require_role(UserRole.admin))])
-# def list_discipline():
-#     ...
+
+@router.get("/", response_model=list[DisciplineRecordOut])
+def list_discipline(
+    db: Session = Depends(get_db), user: User = Depends(get_current_user)
+):
+    if user.role == UserRole.bursar:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": {"code": "FORBIDDEN_RESOURCE", "message": "You do not have access to discipline records."}},
+        )
+    return discipline_service.list_records(db, user)
+
+
+@router.post("/", response_model=DisciplineRecordOut)
+def create_discipline(
+    payload: DisciplineRecordCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if user.role not in (UserRole.admin, UserRole.teacher):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": {"code": "FORBIDDEN_RESOURCE", "message": "You cannot create discipline records."}},
+        )
+    learner = db.get(Learner, payload.learner_id)
+    if not learner or not user_can_access_learner(db, user, learner):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": {"code": "FORBIDDEN_RESOURCE", "message": "You do not have access to this learner."}},
+        )
+    return discipline_service.create_record(db, payload, recorded_by=user.id)

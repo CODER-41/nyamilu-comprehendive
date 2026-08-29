@@ -2,7 +2,7 @@ import { api, setTokens } from "@/lib/api/client";
 import type { AuthSession, AuthUser, Role } from "./types";
 import * as mock from "./mockAuth";
 
-const MOCK_ENABLED = (import.meta.env.VITE_MOCK_AUTH ?? "true") !== "false";
+const MOCK_ENABLED = import.meta.env.VITE_MOCK_AUTH === "true";
 
 interface TokenResponse {
   access_token: string;

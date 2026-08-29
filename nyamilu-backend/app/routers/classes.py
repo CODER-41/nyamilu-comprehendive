@@ -11,7 +11,10 @@ from app.deps.rbac import require_role
 from app.models.user import User, UserRole
 from app.schemas.class_ import ClassCreate, ClassOut, TeacherClassAssign
 from app.services import classes_service
-from app.services.classes_service import DuplicateTeacherAssignmentError
+from app.services.classes_service import (
+    DuplicateTeacherAssignmentError,
+    InvalidTeacherAssignmentError,
+)
 
 router = APIRouter(prefix="/api/v1/classes", tags=["classes"])
 
@@ -41,5 +44,10 @@ def assign_teacher(payload: TeacherClassAssign, db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"error": {"code": "DUPLICATE_TEACHER_ASSIGNMENT", "message": str(e)}},
+        )
+    except InvalidTeacherAssignmentError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error": {"code": "INVALID_TEACHER_ASSIGNMENT", "message": str(e)}},
         )
     return {"status": "assigned"}

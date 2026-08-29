@@ -7,7 +7,8 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.models.learner import Learner, LearnerGuardian, LearnerStatus
-from app.models.class_ import TeacherClass
+from app.models.class_ import SchoolClass, TeacherClass
+from app.models.user import User, UserRole
 from app.schemas.learner import LearnerCreate
 
 
@@ -15,7 +16,13 @@ class DuplicateAdmissionNumberError(Exception):
     pass
 
 
+class InvalidLearnerRelationError(Exception):
+    pass
+
+
 def create_learner(db: Session, data: LearnerCreate) -> Learner:
+    if db.get(SchoolClass, data.class_id) is None:
+        raise InvalidLearnerRelationError("class_id must identify an existing class.")
     existing = db.query(Learner).filter_by(admission_number=data.admission_number).first()
     if existing:
         # rules.md R-31 applies to bulk import; the same uniqueness rule
@@ -74,6 +81,13 @@ def withdraw_learner(db: Session, learner: Learner) -> Learner:
 def link_guardian(
     db: Session, learner_id: uuid.UUID, guardian_id: uuid.UUID, relationship: str | None
 ) -> LearnerGuardian:
+    if db.get(Learner, learner_id) is None:
+        raise InvalidLearnerRelationError("Learner not found.")
+    guardian = db.get(User, guardian_id)
+    if guardian is None or guardian.role != UserRole.parent:
+        raise InvalidLearnerRelationError("guardian_id must identify an existing parent.")
+    if db.query(LearnerGuardian).filter_by(learner_id=learner_id, guardian_id=guardian_id).first():
+        raise InvalidLearnerRelationError("This guardian is already linked to the learner.")
     link = LearnerGuardian(learner_id=learner_id, guardian_id=guardian_id, relationship=relationship)
     db.add(link)
     db.commit()

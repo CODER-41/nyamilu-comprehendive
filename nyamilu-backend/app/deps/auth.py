@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import decode_token
-from app.models.user import User
+from app.models.user import User, UserStatus
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
@@ -35,6 +35,6 @@ def get_current_user(
         raise credentials_error
 
     user = db.get(User, uuid.UUID(user_id))
-    if user is None:
+    if user is None or user.status != UserStatus.active:
         raise credentials_error
     return user

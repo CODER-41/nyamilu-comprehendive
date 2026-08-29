@@ -1,40 +1,48 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+
 import { PageBody, PageHeader } from "@/components/layout/AppShell";
-import { CLASSES } from "@/lib/data/seed";
-import { useAuth } from "@/lib/auth/AuthContext";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useState } from "react";
+import { fetchClasses, classDisplayName } from "@/lib/api/classes";
+import { fetchSubjects } from "@/lib/api/academics";
+import { fetchTimetable, type DayOfWeek } from "@/lib/api/timetable";
 
-export const Route = createFileRoute("/app/timetable")({
-  component: TimetablePage,
-});
+export const Route = createFileRoute("/app/timetable")({ component: TimetablePage });
 
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"] as const;
-const PERIODS = [
-  { time: "8:00 – 8:35" },
-  { time: "8:40 – 9:15" },
-  { time: "9:20 – 9:55" },
-  { time: "10:00 – 10:30", tea: true },
-  { time: "10:30 – 11:05" },
-  { time: "11:10 – 11:45" },
-  { time: "11:50 – 12:25" },
-  { time: "12:30 – 1:30", lunch: true },
-  { time: "1:30 – 2:05" },
-  { time: "2:10 – 2:45" },
+const DAYS: { key: DayOfWeek; label: string }[] = [
+  { key: "mon", label: "Mon" },
+  { key: "tue", label: "Tue" },
+  { key: "wed", label: "Wed" },
+  { key: "thu", label: "Thu" },
+  { key: "fri", label: "Fri" },
 ];
 
-function slot(day: string, period: number, subjects: string[]) {
-  if (period === 3) return "TEA BREAK";
-  if (period === 7) return "LUNCH";
-  const seed = day.charCodeAt(0) + period * 7;
-  return subjects[seed % subjects.length];
-}
-
 function TimetablePage() {
-  const { session } = useAuth();
-  const [classId, setClassId] = useState(session?.user.teacherClassId ?? CLASSES[0].id);
-  const cls = CLASSES.find((c) => c.id === classId)!;
+  const [classId, setClassId] = useState("");
+  const classesQuery = useQuery({ queryKey: ["classes"], queryFn: fetchClasses });
+  const selectedClass = classesQuery.data?.find((item) => item.id === classId);
+  const timetableQuery = useQuery({
+    queryKey: ["timetable", classId],
+    queryFn: () => fetchTimetable(classId),
+    enabled: Boolean(classId),
+  });
+  const subjectsQuery = useQuery({
+    queryKey: ["subjects", selectedClass?.grade_level],
+    queryFn: () => fetchSubjects(selectedClass?.grade_level),
+    enabled: Boolean(selectedClass),
+  });
+
+  useEffect(() => {
+    if (!classId && classesQuery.data?.[0]) setClassId(classesQuery.data[0].id);
+  }, [classId, classesQuery.data]);
+
+  const subjectNames = useMemo(
+    () => new Map((subjectsQuery.data ?? []).map((subject) => [subject.id, subject.name])),
+    [subjectsQuery.data],
+  );
+
   return (
     <>
       <PageHeader title="Timetable" description="Weekly class schedule" />
@@ -42,40 +50,35 @@ function TimetablePage() {
         <Card>
           <CardContent className="p-4">
             <Select value={classId} onValueChange={setClassId}>
-              <SelectTrigger className="w-full md:w-56"><SelectValue /></SelectTrigger>
-              <SelectContent>{CLASSES.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+              <SelectTrigger className="w-full md:w-56"><SelectValue placeholder="Class" /></SelectTrigger>
+              <SelectContent>
+                {(classesQuery.data ?? []).map((item) => (
+                  <SelectItem key={item.id} value={item.id}>{classDisplayName(item)}</SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           </CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle>{cls.name}</CardTitle><CardDescription>Sample weekly schedule</CardDescription></CardHeader>
+          <CardHeader>
+            <CardTitle>{classDisplayName(selectedClass)}</CardTitle>
+            <CardDescription>Entries saved by the school administration.</CardDescription>
+          </CardHeader>
           <CardContent className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse">
-              <thead>
-                <tr>
-                  <th className="text-left p-2 text-xs text-muted-foreground">Time</th>
-                  {DAYS.map((d) => <th key={d} className="text-left p-2 text-xs text-muted-foreground">{d}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {PERIODS.map((p, i) => (
-                  <tr key={i} className="border-t">
-                    <td className="p-2 text-xs text-muted-foreground whitespace-nowrap">{p.time}</td>
-                    {DAYS.map((d) => {
-                      const val = slot(d, i, cls.subjects);
-                      const isBreak = val === "TEA BREAK" || val === "LUNCH";
-                      return (
-                        <td key={d} className="p-2">
-                          <div className={`rounded-md px-2 py-1 text-xs ${isBreak ? "bg-muted text-muted-foreground text-center italic" : "bg-primary/10 text-primary font-medium"}`}>
-                            {val}
-                          </div>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {timetableQuery.isError && <p className="text-sm text-destructive">Unable to load this timetable.</p>}
+            {!timetableQuery.isLoading && !timetableQuery.isError && (timetableQuery.data ?? []).length === 0 && (
+              <p className="text-sm text-muted-foreground">No timetable entries have been added for this class.</p>
+            )}
+            {(timetableQuery.data ?? []).length > 0 && (
+              <table className="w-full text-sm">
+                <thead><tr><th className="p-2 text-left">Day</th><th className="p-2 text-left">Time</th><th className="p-2 text-left">Subject</th></tr></thead>
+                <tbody>
+                  {DAYS.flatMap((day) => (timetableQuery.data ?? []).filter((entry) => entry.day_of_week === day.key).map((entry) => (
+                    <tr key={entry.id} className="border-t"><td className="p-2">{day.label}</td><td className="p-2">{entry.start_time.slice(0, 5)}–{entry.end_time.slice(0, 5)}</td><td className="p-2">{subjectNames.get(entry.subject_id) ?? "Subject"}</td></tr>
+                  )))}
+                </tbody>
+              </table>
+            )}
           </CardContent>
         </Card>
       </PageBody>

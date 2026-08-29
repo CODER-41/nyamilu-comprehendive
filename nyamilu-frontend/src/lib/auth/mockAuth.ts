@@ -8,8 +8,7 @@ import type { AuthSession, AuthUser, Role } from "./types";
  * and reads state from AuthContext.
  */
 
-const MOCK_ENABLED =
-  (import.meta.env.VITE_MOCK_AUTH ?? "true") !== "false"; // default on in dev
+const MOCK_ENABLED = import.meta.env.VITE_MOCK_AUTH === "true";
 
 const MOCK_USERS: Record<Role, AuthUser> = {
   admin: {

@@ -14,7 +14,10 @@ from app.models.user import User, UserRole
 from app.models.learner import Learner
 from app.schemas.learner import LearnerCreate, LearnerOut, GuardianLinkCreate
 from app.services import learners_service
-from app.services.learners_service import DuplicateAdmissionNumberError
+from app.services.learners_service import (
+    DuplicateAdmissionNumberError,
+    InvalidLearnerRelationError,
+)
 
 router = APIRouter(prefix="/api/v1/learners", tags=["learners"])
 
@@ -31,6 +34,11 @@ def create_learner(payload: LearnerCreate, db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"error": {"code": "DUPLICATE_ADMISSION_NUMBER", "message": str(e)}},
+        )
+    except InvalidLearnerRelationError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error": {"code": "INVALID_LEARNER_RELATION", "message": str(e)}},
         )
 
 
@@ -81,5 +89,11 @@ def withdraw_learner(learner_id: uuid.UUID, db: Session = Depends(get_db)):
     dependencies=[Depends(require_role(UserRole.admin))],
 )
 def link_guardian(learner_id: uuid.UUID, payload: GuardianLinkCreate, db: Session = Depends(get_db)):
-    learners_service.link_guardian(db, learner_id, payload.guardian_id, payload.relationship)
+    try:
+        learners_service.link_guardian(db, learner_id, payload.guardian_id, payload.relationship)
+    except InvalidLearnerRelationError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error": {"code": "INVALID_LEARNER_RELATION", "message": str(e)}},
+        )
     return {"status": "linked"}

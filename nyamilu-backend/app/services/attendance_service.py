@@ -8,6 +8,7 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from app.models.attendance import Attendance, AttendanceStatus
+from app.models.learner import Learner, LearnerStatus
 from app.schemas.attendance import AttendanceMarkRequest
 from app.tasks.notifications import notify_absence
 
@@ -24,6 +25,19 @@ def mark_attendance(
     'absent' enqueues a notification job rather than sending inline, so the
     request stays fast even for a full class (rules.md R-18, design.md 4.3).
     """
+    learner_ids = {entry.learner_id for entry in payload.entries}
+    learners = (
+        db.query(Learner)
+        .filter(
+            Learner.id.in_(learner_ids),
+            Learner.class_id == class_id,
+            Learner.status == LearnerStatus.active,
+        )
+        .all()
+    )
+    if len(learners) != len(learner_ids):
+        raise ValueError("Every attendance entry must be an active learner in this class.")
+
     results = []
     for entry in payload.entries:
         existing = (

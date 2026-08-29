@@ -33,7 +33,13 @@ def mark_attendance(
     # require_class_access already confirmed this user (admin, or the
     # class's assigned teacher) is allowed to mark attendance for this
     # class (rules.md R-17).
-    return attendance_service.mark_attendance(db, class_id, payload, recorded_by=user.id)
+    try:
+        return attendance_service.mark_attendance(db, class_id, payload, recorded_by=user.id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error": {"code": "INVALID_ATTENDANCE_ENTRIES", "message": str(exc)}},
+        )
 
 
 @router.get(

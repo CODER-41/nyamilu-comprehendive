@@ -13,6 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
+const CURRENT_TERM = "Term 2";
+
 export const Route = createFileRoute("/app/students/$id")({
   component: LearnerDetail,
 });
@@ -23,7 +25,7 @@ function LearnerDetail() {
   const learnerQuery = useQuery({ queryKey: ["learner", id], queryFn: () => fetchLearner(id) });
   const classesQuery = useQuery({ queryKey: ["classes"], queryFn: fetchClasses });
   const attendanceQuery = useQuery({ queryKey: ["attendance", id], queryFn: () => fetchLearnerAttendance(id) });
-  const reportCardQuery = useQuery({ queryKey: ["report-card", id], queryFn: () => fetchReportCard(id) });
+  const reportCardQuery = useQuery({ queryKey: ["report-card", id, CURRENT_TERM], queryFn: () => fetchReportCard(id, CURRENT_TERM) });
   const balanceQuery = useQuery({ queryKey: ["balance", id, CURRENT_TERM], queryFn: () => fetchLearnerBalance(id, CURRENT_TERM) });
   const receiptsQuery = useQuery({ queryKey: ["receipts", id], queryFn: () => fetchLearnerReceipts(id) });
 

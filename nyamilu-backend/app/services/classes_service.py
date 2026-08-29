@@ -7,12 +7,16 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.models.class_ import SchoolClass, ClassStatus, TeacherClass
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.schemas.class_ import ClassCreate, ClassOut, TeacherClassAssign
 from app.schemas.user import UserOut
 
 
 class DuplicateTeacherAssignmentError(Exception):
+    pass
+
+
+class InvalidTeacherAssignmentError(Exception):
     pass
 
 
@@ -62,6 +66,11 @@ def list_classes(db: Session) -> list[ClassOut]:
 
 
 def assign_teacher(db: Session, data: TeacherClassAssign) -> TeacherClass:
+    teacher = db.get(User, data.teacher_id)
+    if teacher is None or teacher.role != UserRole.teacher:
+        raise InvalidTeacherAssignmentError("teacher_id must identify an existing teacher.")
+    if db.get(SchoolClass, data.class_id) is None:
+        raise InvalidTeacherAssignmentError("class_id must identify an existing class.")
     existing = (
         db.query(TeacherClass)
         .filter_by(teacher_id=data.teacher_id, class_id=data.class_id)

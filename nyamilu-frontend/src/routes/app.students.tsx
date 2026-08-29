@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageBody, PageHeader } from "@/components/layout/AppShell";
-import { fetchLearners } from "@/lib/api/learners";
+import { createLearner, fetchLearners } from "@/lib/api/learners";
 import { fetchClasses, classDisplayName, type ClassOut } from "@/lib/api/classes";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,6 +12,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Plus, Search, Download } from "lucide-react";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/app/students")({
   component: StudentsPage,
@@ -65,7 +68,7 @@ function StudentsPage() {
         actions={
           <>
             <Button variant="outline" size="sm"><Download className="mr-2 h-4 w-4" />Export</Button>
-            {canEdit ? <Button size="sm"><Plus className="mr-2 h-4 w-4" />Admit learner</Button> : null}
+            {canEdit ? <AdmitLearnerDialog classes={classesQuery.data ?? []} /> : null}
           </>
         }
       />
@@ -137,5 +140,48 @@ function StudentsPage() {
         </Card>
       </PageBody>
     </>
+  );
+}
+
+function AdmitLearnerDialog({ classes }: { classes: ClassOut[] }) {
+  const [open, setOpen] = useState(false);
+  const [admissionNumber, setAdmissionNumber] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [classId, setClassId] = useState("");
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: () => createLearner({
+      admission_number: admissionNumber,
+      full_name: fullName,
+      date_of_birth: dateOfBirth,
+      class_id: classId,
+    }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["learners"] });
+      toast.success("Learner admitted.");
+      setOpen(false);
+      setAdmissionNumber("");
+      setFullName("");
+      setDateOfBirth("");
+      setClassId("");
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not admit learner."),
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button size="sm"><Plus className="mr-2 h-4 w-4" />Admit learner</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Admit learner</DialogTitle></DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-2"><Label>Full name</Label><Input value={fullName} onChange={(event) => setFullName(event.target.value)} /></div>
+          <div className="space-y-2"><Label>Admission number</Label><Input value={admissionNumber} onChange={(event) => setAdmissionNumber(event.target.value)} /></div>
+          <div className="space-y-2"><Label>Date of birth</Label><Input type="date" value={dateOfBirth} onChange={(event) => setDateOfBirth(event.target.value)} /></div>
+          <div className="space-y-2"><Label>Class</Label><Select value={classId} onValueChange={setClassId}><SelectTrigger><SelectValue placeholder="Choose a class" /></SelectTrigger><SelectContent>{classes.map((item) => <SelectItem key={item.id} value={item.id}>{classDisplayName(item)}</SelectItem>)}</SelectContent></Select></div>
+        </div>
+        <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={!fullName.trim() || !admissionNumber.trim() || !dateOfBirth || !classId || mutation.isPending} onClick={() => mutation.mutate()}>{mutation.isPending ? "Saving…" : "Admit learner"}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

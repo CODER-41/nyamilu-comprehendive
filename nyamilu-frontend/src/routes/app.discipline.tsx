@@ -39,7 +39,18 @@ function DisciplinePage() {
             const learner = learnersById.get(record.learner_id);
             return (
               <Card key={record.id}>
-                <CardHeader className="pb-2"><div className="flex items-start justify-between gap-3"><div className="flex items-center gap-3"><div className="flex h-9 w-9 items-center justify-center rounded-lg bg-warning/25 text-warning-foreground"><ShieldAlert className="h-4 w-4" /></div><CardTitle className="text-base">{learner?.full_name ?? "Learner"}</CardTitle></div><Badge variant={record.severity === "severe" ? "destructive" : record.severity === "moderate" ? "default" : "secondary"}>{record.severity}</Badge></div></CardHeader>
+                <CardHeader className="pb-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-warning/25 text-warning-foreground"><ShieldAlert className="h-4 w-4" /></div>
+                      <div>
+                        <CardTitle className="text-base">{learner?.full_name ?? "Learner"}</CardTitle>
+                        {record.category && <p className="text-xs text-muted-foreground">{record.category}</p>}
+                      </div>
+                    </div>
+                    <Badge variant={record.severity === "severe" ? "destructive" : record.severity === "moderate" ? "default" : "secondary"}>{record.severity}</Badge>
+                  </div>
+                </CardHeader>
                 <CardContent className="space-y-1 text-sm"><p>{record.description}</p><p className="text-muted-foreground"><span className="font-medium text-foreground">Action:</span> {record.action_taken ?? "—"}</p></CardContent>
               </Card>
             );
@@ -53,22 +64,24 @@ function DisciplinePage() {
 function LogIncidentDialog({ learners }: { learners: Awaited<ReturnType<typeof fetchLearners>> }) {
   const [open, setOpen] = useState(false);
   const [learnerId, setLearnerId] = useState("");
+  const [category, setCategory] = useState("");
   const [severity, setSeverity] = useState<Severity>("minor");
   const [description, setDescription] = useState("");
   const [action, setAction] = useState("");
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: () => createDisciplineRecord({ learner_id: learnerId, category: severity, severity, description, action_taken: action || undefined }),
+    mutationFn: () => createDisciplineRecord({ learner_id: learnerId, category, severity, description, action_taken: action || undefined }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["discipline"] });
       toast.success("Incident recorded.");
       setOpen(false);
       setLearnerId("");
+      setCategory("");
       setDescription("");
       setAction("");
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Could not save incident."),
   });
 
-  return <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button size="sm"><Plus className="mr-2 h-4 w-4" />Log incident</Button></DialogTrigger><DialogContent><DialogHeader><DialogTitle>Log discipline incident</DialogTitle></DialogHeader><div className="space-y-3"><div className="space-y-2"><Label>Learner</Label><Select value={learnerId} onValueChange={setLearnerId}><SelectTrigger><SelectValue placeholder="Choose a learner" /></SelectTrigger><SelectContent>{learners.map((learner) => <SelectItem key={learner.id} value={learner.id}>{learner.full_name}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label>Severity</Label><Select value={severity} onValueChange={(value) => setSeverity(value as Severity)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="minor">Minor</SelectItem><SelectItem value="moderate">Moderate</SelectItem><SelectItem value="severe">Severe</SelectItem></SelectContent></Select></div><div className="space-y-2"><Label>Description</Label><Textarea rows={3} value={description} onChange={(event) => setDescription(event.target.value)} /></div><div className="space-y-2"><Label>Action taken</Label><Input value={action} onChange={(event) => setAction(event.target.value)} /></div></div><DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={!learnerId || !description.trim() || mutation.isPending} onClick={() => mutation.mutate()}>Save</Button></DialogFooter></DialogContent></Dialog>;
+  return <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button size="sm"><Plus className="mr-2 h-4 w-4" />Log incident</Button></DialogTrigger><DialogContent><DialogHeader><DialogTitle>Log discipline incident</DialogTitle></DialogHeader><div className="space-y-3"><div className="space-y-2"><Label>Learner</Label><Select value={learnerId} onValueChange={setLearnerId}><SelectTrigger><SelectValue placeholder="Choose a learner" /></SelectTrigger><SelectContent>{learners.map((learner) => <SelectItem key={learner.id} value={learner.id}>{learner.full_name}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label>Category</Label><Input placeholder="e.g. uniform, late, fighting" value={category} onChange={(event) => setCategory(event.target.value)} /></div><div className="space-y-2"><Label>Severity</Label><Select value={severity} onValueChange={(value) => setSeverity(value as Severity)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="minor">Minor</SelectItem><SelectItem value="moderate">Moderate</SelectItem><SelectItem value="severe">Severe</SelectItem></SelectContent></Select></div><div className="space-y-2"><Label>Description</Label><Textarea rows={3} value={description} onChange={(event) => setDescription(event.target.value)} /></div><div className="space-y-2"><Label>Action taken</Label><Input value={action} onChange={(event) => setAction(event.target.value)} /></div></div><DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={!learnerId || !category.trim() || !description.trim() || mutation.isPending} onClick={() => mutation.mutate()}>Save</Button></DialogFooter></DialogContent></Dialog>;
 }
